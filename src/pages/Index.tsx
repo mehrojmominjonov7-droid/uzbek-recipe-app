@@ -1,519 +1,470 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { Search, Refrigerator, ShoppingCart, X, Play, Clock, Flame, Trash2, Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-type Meal = "nonushta" | "tushlik" | "kechki";
-type Step = { text: string; min?: number };
-type Recipe = {
-  id: number; name: string; emoji: string; time: number; difficulty: "Oson" | "O'rta"; meal: Meal;
-  ingredients: string[]; steps: Step[];
-  video?: string; // YouTube video ID (youtube.com/embed/ID)
-};
-type Detail = { title: string; emoji: string; ingredients: string[]; steps: Step[]; embed?: string | null; search: string };
-type GlobalMeal = { idMeal: string; strMeal: string; strMealThumb: string; strCategory: string; strArea: string; strInstructions: string; strYoutube: string; [k: string]: string };
-type ShopItem = { id: number; name: string; done: boolean };
+interface Recipe {
+  id: number;
+  name: string;
+  photo: string;
+  time: number;
+  kcal: number;
+  ingredients: string[];
+  steps: string[];
+  youtubeId: string | null;
+}
+
+interface MealDbMeal {
+  idMeal: string;
+  strMeal: string;
+  strMealThumb: string;
+  strCategory: string | null;
+  strArea: string | null;
+  strInstructions: string | null;
+  strYoutube: string | null;
+}
+
+const FRIDGE = ["Guruch", "Go'sht", "Sabzi", "Piyoz", "Kartoshka", "Un", "Tuxum", "Yog'", "Pomidor", "Sut"];
 
 const RECIPES: Recipe[] = [
-  { id: 1, name: "Tuxum va kartoshkali qovurma", emoji: "🍳", time: 20, difficulty: "Oson", meal: "kechki",
-    ingredients: ["Tuxum", "Kartoshka", "Piyoz", "Yog'"],
-    steps: [{ text: "Kartoshkani yupqa halqa qilib kesing." }, { text: "Piyozni oltin rang bo'lguncha qovuring.", min: 3 }, { text: "Kartoshkani qo'shib qovuring.", min: 12 }, { text: "Tuxumni sindirib, qopqoq ostida pishiring.", min: 3 }] },
-  { id: 2, name: "Tez tayyor tovuqli makaron", emoji: "🍝", time: 25, difficulty: "O'rta", meal: "tushlik",
-    ingredients: ["Makaron", "Tovuq go'shti", "Piyoz", "Sabzi", "Yog'"],
-    steps: [{ text: "Makaronni tuzli suvda qaynating.", min: 10 }, { text: "Tovuq, piyoz va sabzini qovuring.", min: 10 }, { text: "Makaronni qo'shib aralashtiring." }] },
-  { id: 3, name: "Kartoshka pyuresi", emoji: "🥔", time: 25, difficulty: "Oson", meal: "kechki",
-    ingredients: ["Kartoshka", "Sut", "Saryog'"],
-    steps: [{ text: "Kartoshkani 20 daqiqa qaynating.", min: 20 }, { text: "Suvni to'kib, sut va saryog'ni qo'shing." }, { text: "Yanchib, silliq qilib aralashtiring." }] },
-  { id: 4, name: "Sabzavotli omlet", emoji: "🍅", time: 10, difficulty: "Oson", meal: "nonushta",
-    ingredients: ["Tuxum", "Pomidor", "Bulg'or qalampiri", "Piyoz", "Sut"],
-    steps: [{ text: "Sabzavotlarni 3 daqiqa qovuring.", min: 3 }, { text: "Tuxumni sut bilan chayqab quying." }, { text: "Qopqoq ostida pishiring.", min: 4 }] },
-  { id: 5, name: "Qiyma va kartoshkali zapekanka", emoji: "🥘", time: 50, difficulty: "O'rta", meal: "kechki",
-    ingredients: ["Qiyma", "Kartoshka", "Piyoz", "Pishloq", "Sut"],
-    steps: [{ text: "Qiymani piyoz bilan qovuring.", min: 10 }, { text: "Kartoshkani qatlam-qatlam joylang." }, { text: "Sut va pishloqni quyib, pechda pishiring.", min: 30 }] },
-  { id: 6, name: "Tovuq sho'rva", emoji: "🍲", time: 60, difficulty: "O'rta", meal: "tushlik",
-    ingredients: ["Tovuq go'shti", "Kartoshka", "Sabzi", "Piyoz", "Guruch", "Ko'katlar"],
-    steps: [{ text: "Tovuqni qaynatib, ko'pigini oling.", min: 25 }, { text: "Sabzavotlarni soling.", min: 15 }, { text: "Guruch va ko'katlarni qo'shing.", min: 10 }] },
-  { id: 7, name: "Pishloqli sendvich", emoji: "🥪", time: 10, difficulty: "Oson", meal: "nonushta",
-    ingredients: ["Pishloq", "Pomidor", "Ko'katlar", "Saryog'"],
-    steps: [{ text: "Non ustiga saryog' surting." }, { text: "Pishloq va pomidorni qo'ying." }, { text: "Tovada 3 daqiqa torting.", min: 3 }] },
-  { id: 8, name: "Karamli dimlama", emoji: "🥬", time: 50, difficulty: "O'rta", meal: "kechki",
-    ingredients: ["Karam", "Sabzi", "Piyoz", "Qiyma", "Pomidor"],
-    steps: [{ text: "Qiymani piyoz va sabzi bilan qovuring.", min: 8 }, { text: "Karam va pomidorni qo'shib dimlang.", min: 35 }, { text: "Tuz va ziravorni sozlab torting." }] },
-  { id: 9, name: "Guruchli tez palov", emoji: "🍚", time: 45, difficulty: "O'rta", meal: "kechki",
-    ingredients: ["Guruch", "Mol go'shti", "Sabzi", "Piyoz", "Yog'"],
-    steps: [{ text: "Go'shtni piyoz bilan qovuring.", min: 10 }, { text: "Sabzini qo'shib qovuring.", min: 5 }, { text: "Guruchni soling, suv quyib dimlang.", min: 25 }] },
-  { id: 10, name: "Tvorogli quymoq", emoji: "🥟", time: 40, difficulty: "O'rta", meal: "nonushta",
-    ingredients: ["Tvorog", "Tuxum", "Un", "Saryog'"],
-    steps: [{ text: "Tvorog, tuxum va saryog'ni aralashtiring." }, { text: "Unni qo'shib xamir qoring." }, { text: "Quymoqlarni bug'da pishiring.", min: 25 }] },
-  { id: 11, name: "Kartoshkali tovuq qanotlari", emoji: "🍗", time: 40, difficulty: "Oson", meal: "kechki",
-    ingredients: ["Tovuq qanoti", "Kartoshka", "Sarimsoq", "Yog'"],
-    steps: [{ text: "Qanotlarni sarimsoq bilan ishqalang." }, { text: "Kartoshka bilan tovaga joylang." }, { text: "Pechda pishiring.", min: 30 }] },
-  { id: 12, name: "Bodringli qatiq salat", emoji: "🥗", time: 10, difficulty: "Oson", meal: "tushlik",
-    ingredients: ["Bodring", "Pomidor", "Ko'katlar", "Qatiq/Kefir"],
-    steps: [{ text: "Bodring va pomidorni kubik qilib kesing." }, { text: "Ko'katlarni maydalab, qatiq bilan aralashtiring." }] },
+  {
+    id: 1,
+    name: "Osh (Palov)",
+    photo: "https://images.unsplash.com/photo-1516684732162-798a0062be99?w=600&h=400&fit=crop",
+    time: 90,
+    kcal: 620,
+    ingredients: ["Guruch", "Go'sht", "Sabzi", "Piyoz", "Yog'"],
+    steps: [
+      "Yog'da piyozni oltin rang berguncha qovuring.",
+      "Go'shtni qo'shib 10 daqiqa qovuring.",
+      "Sabzi va guruchni solib suv quying, 40 daqiqa pishiring.",
+    ],
+    youtubeId: "6L1k6W5x5qE",
+  },
+  {
+    id: 2,
+    name: "Somsa",
+    photo: "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600&h=400&fit=crop",
+    time: 60,
+    kcal: 480,
+    ingredients: ["Un", "Go'sht", "Piyoz", "Yog'"],
+    steps: [
+      "Xamirni qorib 30 daqiqa dam bering.",
+      "Go'sht va piyozdan qiyma tayyorlang.",
+      "Xamirga o'rab, pechda qizarguncha pishiring.",
+    ],
+    youtubeId: "7p0R4m7s0aU",
+  },
+  {
+    id: 3,
+    name: "Lag'mon",
+    photo: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=600&h=400&fit=crop",
+    time: 60,
+    kcal: 540,
+    ingredients: ["Un", "Go'sht", "Sabzi", "Piyoz", "Pomidor"],
+    steps: [
+      "Xamirdan cho'zma lag'mon tayyorlang.",
+      "Go'sht va sabzavotlarni qovurib sous qiling.",
+      "Lag'monni qaynatib sous bilan tortiqing.",
+    ],
+    youtubeId: "5q4s6c9x8vA",
+  },
+  {
+    id: 4,
+    name: "Sho'rva",
+    photo: "https://images.unsplash.com/photo-1547592166-23ac45744acd?w=600&h=400&fit=crop",
+    time: 75,
+    kcal: 310,
+    ingredients: ["Go'sht", "Kartoshka", "Sabzi", "Piyoz"],
+    steps: [
+      "Go'shtni suvda qaynatib ko'pikini oling.",
+      "Sabzi va piyozni qo'shing.",
+      "Kartoshkani solib 20 daqiqa pishiring.",
+    ],
+    youtubeId: "9g8h7j6k5lM",
+  },
+  {
+    id: 5,
+    name: "Mastava",
+    photo: "https://images.unsplash.com/photo-1543339308-43e59d6b73a6?w=600&h=400&fit=crop",
+    time: 60,
+    kcal: 380,
+    ingredients: ["Guruch", "Go'sht", "Pomidor", "Sabzi", "Piyoz"],
+    steps: [
+      "Go'sht va piyozni qovuring.",
+      "Pomidor va sabzini qo'shib suv quying.",
+      "Guruchni solib qaynaguncha pishiring.",
+    ],
+    youtubeId: "3f4g5h6j7kL",
+  },
+  {
+    id: 6,
+    name: "Chuchvara",
+    photo: "https://images.unsplash.com/photo-1496116218417-1a781b1c416c?w=600&h=400&fit=crop",
+    time: 70,
+    kcal: 450,
+    ingredients: ["Un", "Go'sht", "Piyoz", "Tuxum"],
+    steps: [
+      "Xamirni yupqa qilib yoying.",
+      "Go'shtli qiymani kichik-kichik o'rab oling.",
+      "Suvda 8 daqiqa qaynating.",
+    ],
+    youtubeId: "2w3e4r5t6yU",
+  },
+  {
+    id: 7,
+    name: "Qatlama",
+    photo: "https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=600&h=400&fit=crop",
+    time: 45,
+    kcal: 400,
+    ingredients: ["Un", "Tuxum", "Yog'", "Sut"],
+    steps: [
+      "Unni tuxum va sut bilan qorib xamir tayyorlang.",
+      "Xamirni yupqa yoyib yog' bilan qatlang.",
+      "Tovada ikki tomonini pishiring.",
+    ],
+    youtubeId: "8i9o0p1a2sD",
+  },
+  {
+    id: 8,
+    name: "Tuxumli omlet",
+    photo: "https://images.unsplash.com/photo-1510693206972-df098062cb71?w=600&h=400&fit=crop",
+    time: 15,
+    kcal: 250,
+    ingredients: ["Tuxum", "Pomidor", "Piyoz", "Yog'"],
+    steps: [
+      "Piyoz va pomidorni mayda to'g'rang.",
+      "Tuxumni sabzavotlar bilan aralashtiring.",
+      "Yog'li tovada pishiring.",
+    ],
+    youtubeId: "4z5x6c7v8bN",
+  },
 ];
 
-const CATEGORIES: { title: string; items: string[] }[] = [
-  { title: "Asosiy", items: ["Tuxum", "Kartoshka", "Piyoz", "Sabzi", "Guruch", "Makaron", "Un", "Yog'"] },
-  { title: "Go'sht", items: ["Tovuq go'shti", "Mol go'shti", "Qiyma", "Tovuq qanoti"] },
-  { title: "Sabzavot", items: ["Pomidor", "Bodring", "Karam", "Bulg'or qalampiri", "Ko'katlar", "Sarimsoq"] },
-  { title: "Sut mahsulotlari", items: ["Pishloq", "Tvorog", "Qatiq/Kefir", "Saryog'", "Sut"] },
-];
-
-const MEAL_LABEL: Record<Meal, string> = { nonushta: "Nonushta", tushlik: "Tushlik", kechki: "Kechki ovqat" };
-const PILLS = ["Hammasi", "15-20 daqiqada", "Oson", "Nonushta", "Tushlik", "Kechki ovqat"];
-const GLOBAL_SEARCHES = ["chicken", "beef", "pasta", "rice", "fish", "soup"];
-
-function useStored<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? (JSON.parse(raw) as T) : initial;
-    } catch {
-      return initial;
-    }
-  });
-  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
-  return [value, setValue] as const;
+interface MealDbResponse {
+  meals: MealDbMeal[] | null;
 }
 
-function Timer({ minutes }: { minutes: number }) {
-  const [left, setLeft] = useState(minutes * 60);
-  const [running, setRunning] = useState(false);
-  useEffect(() => {
-    if (!running) return;
-    if (left <= 0) { setRunning(false); return; }
-    const t = setInterval(() => setLeft((l) => l - 1), 1000);
-    return () => clearInterval(t);
-  }, [running, left]);
-  const m = Math.floor(left / 60);
-  const s = String(left % 60).padStart(2, "0");
-  return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
-      <span className="font-mono text-2xl font-bold text-[#E85D04]">{left <= 0 ? "Tayyor!" : `${m}:${s}`}</span>
-      <button
-        onClick={() => { if (left <= 0) setLeft(minutes * 60); setRunning((r) => !r); }}
-        className="min-h-11 rounded-full bg-[#E85D04] px-5 text-sm font-semibold text-white active:scale-95"
-      >
-        {running ? "⏸ To'xtatish" : `▶ ${minutes} daqiqa`}
-      </button>
-    </div>
-  );
-}
+const ytId = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+};
 
-function Index() {
-  const [selected, setSelected] = useStored<string[]>("nima-fridge", []);
-  const [shop, setShop] = useStored<ShopItem[]>("nima-shop", []);
-  const [saved, setSaved] = useStored<number[]>("nima-saved", []);
-  const [filter, setFilter] = useState("Hammasi");
-  const [tab, setTab] = useState<"recipes" | "global" | "shop">("recipes");
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [customItem, setCustomItem] = useState("");
+const ytSearch = (query: string) =>
+  `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 
-  // Global recipes (TheMealDB, test key 1)
-  const [query, setQuery] = useState("chicken");
-  const [globalMeals, setGlobalMeals] = useState<GlobalMeal[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [globalSearch, setGlobalSearch] = useState("");
+export default function Index() {
+  const [search, setSearch] = useState("");
+  const [fridge, setFridge] = useState<string[]>([]);
+  const [shopping, setShopping] = useState<string[]>([]);
+  const [openRecipe, setOpenRecipe] = useState<Recipe | null>(null);
+  const [openMeal, setOpenMeal] = useState<MealDbMeal | null>(null);
+
+  const [mealInput, setMealInput] = useState("");
+  const [mealQuery, setMealQuery] = useState("chicken");
+  const [meals, setMeals] = useState<MealDbMeal[]>([]);
+  const [mealLoading, setMealLoading] = useState(false);
+  const [mealError, setMealError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (tab !== "global") return;
     const ctrl = new AbortController();
-    setLoading(true);
-    setError("");
-    fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(query)}`, { signal: ctrl.signal })
-      .then((r) => r.json())
-      .then((d) => setGlobalMeals(d.meals ?? []))
-      .catch((e) => { if (e.name !== "AbortError") setError("Yuklashda xatolik. Qayta urinib ko'ring."); })
-      .finally(() => setLoading(false));
+    setMealLoading(true);
+    setMealError(null);
+    fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(mealQuery)}`, { signal: ctrl.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error("bad response");
+        return r.json() as Promise<MealDbResponse>;
+      })
+      .then((d) => setMeals(d.meals ?? []))
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setMealError("Taomlarni yuklab bo'lmadi");
+      })
+      .finally(() => setMealLoading(false));
     return () => ctrl.abort();
-  }, [query, tab]);
+  }, [mealQuery]);
 
-  const toggleIngredient = (name: string) =>
-    setSelected((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
+  const toggleFridge = (item: string) =>
+    setFridge((f) => (f.includes(item) ? f.filter((i) => i !== item) : [...f, item]));
 
-  const ranked = useMemo(() => {
-    const list = RECIPES.filter((r) => {
-      if (filter === "15-20 daqiqada") return r.time <= 20;
-      if (filter === "Oson") return r.difficulty === "Oson";
-      if (filter === "Nonushta") return r.meal === "nonushta";
-      if (filter === "Tushlik") return r.meal === "tushlik";
-      if (filter === "Kechki ovqat") return r.meal === "kechki";
-      return true;
-    });
-    return list
-      .map((r) => ({ r, missing: r.ingredients.filter((i) => !selected.includes(i)) }))
-      .sort((a, b) => a.missing.length - b.missing.length);
-  }, [selected, filter]);
+  const addMissing = (recipe: Recipe) =>
+    setShopping((s) => Array.from(new Set([...s, ...recipe.ingredients.filter((i) => !fridge.includes(i))])));
 
-  const matchCount = ranked.filter((x) => x.missing.length <= 2).length;
-  const pendingCount = shop.filter((s) => !s.done).length;
+  const q = search.trim().toLowerCase();
+  const visible = RECIPES.map((r) => ({
+    recipe: r,
+    matches: r.ingredients.filter((i) => fridge.includes(i)).length,
+  }))
+    .filter(({ recipe }) => recipe.name.toLowerCase().includes(q))
+    .filter(({ matches }) => fridge.length === 0 || matches > 0)
+    .sort((a, b) => b.matches - a.matches);
 
-  const addToShop = (names: string[]) =>
-    setShop((prev) => {
-      const existing = new Set(prev.map((p) => p.name));
-      const fresh = names.filter((n) => !existing.has(n)).map((name, i) => ({ id: Date.now() + i, name, done: false }));
-      return [...prev, ...fresh];
-    });
-
-  const addCustom = () => {
-    const name = customItem.trim();
-    if (!name) return;
-    addToShop([name]);
-    setCustomItem("");
-  };
-
-  const openLocal = (r: Recipe) => {
-    const missing = r.ingredients.filter((i) => !selected.includes(i));
-    setDetail({
-      title: r.name, emoji: r.emoji, ingredients: r.ingredients, steps: r.steps,
-      embed: r.video ? `https://www.youtube.com/embed/${r.video}` : null,
-      search: `${r.name} retsept`,
-    });
-    setMissingForDetail(missing);
-  };
-  const [missingForDetail, setMissingForDetail] = useState<string[]>([]);
-
-  const openGlobal = (m: GlobalMeal) => {
-    const ingredients: string[] = [];
-    for (let i = 1; i <= 20; i++) {
-      const ing = m[`strIngredient${i}`]?.trim();
-      const measure = m[`strMeasure${i}`]?.trim();
-      if (ing) ingredients.push(measure ? `${ing} — ${measure}` : ing);
-    }
-    const steps: Step[] = (m.strInstructions || "")
-      .split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((text) => ({ text }));
-    setMissingForDetail([]);
-    setDetail({
-      title: m.strMeal, emoji: "🌍", ingredients, steps,
-      embed: toEmbed(m.strYoutube),
-      search: `${m.strMeal} recipe`,
-    });
-  };
-
-  const [copied, setCopied] = useState(false);
-  const shareText = () => {
-    const lines = shop.map((i) => `${i.done ? "✅" : "☐"} ${i.name}`).join("\n");
-    navigator.clipboard?.writeText(`Xarid ro'yxati:\n${lines || "(bo'sh)"}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  const visibleGlobal = globalMeals.filter((m) =>
-    !globalSearch.trim() || m.strMeal.toLowerCase().includes(globalSearch.trim().toLowerCase()),
-  );
+  const openYoutubeId = openRecipe?.youtubeId ?? (openMeal ? ytId(openMeal.strYoutube) : null);
+  const openTitle = openRecipe?.name ?? openMeal?.strMeal ?? "";
+  const openPhoto = openRecipe?.photo ?? openMeal?.strMealThumb ?? null;
 
   return (
-    <div translate="no" className="notranslate min-h-screen bg-[#FAF7F2] pb-28 text-[#1F2937]">
-      <header className="sticky top-0 z-20 border-b border-[#1F2937]/10 bg-[#FAF7F2]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <h1 className="text-xl font-extrabold tracking-tight">
-            Nima <span className="text-[#E85D04]">Pishiray?</span>
-          </h1>
-          <span className="rounded-full bg-[#2D6A4F]/10 px-3 py-1 text-xs font-semibold text-[#2D6A4F]">
-            🥕 {selected.length} ta mahsulot
-          </span>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+        <div className="mx-auto max-w-6xl px-4 pt-4 pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">Nima Pishiray?</h1>
+              <p className="text-sm text-muted-foreground">Muzlatkichingizdagi mahsulotlardan taom toping</p>
+            </div>
+            <div className="relative flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md">
+              <ShoppingCart className="h-5 w-5" />
+              {shopping.length > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
+                  {shopping.length}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="relative mt-3">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Taom qidirish..."
+              className="h-11 w-full rounded-xl border border-border bg-card pl-10 pr-4 text-sm outline-none transition focus:ring-2 focus:ring-ring"
+            />
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 pt-5">
-        {tab === "recipes" && (
-          <>
-            <section className="rounded-2xl bg-white p-4 shadow-sm sm:p-6">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-lg font-bold">🧊 Muzlatkichim</h2>
-                <button onClick={() => setSelected([])} className="min-h-11 rounded-full px-4 text-sm font-semibold text-[#E85D04] hover:bg-[#E85D04]/10">
-                  Tozalash
-                </button>
-              </div>
-              <div className="space-y-4">
-                {CATEGORIES.map((cat) => (
-                  <div key={cat.title}>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#1F2937]/50">{cat.title}</p>
-                    <div className="flex flex-wrap gap-2">
-                      {cat.items.map((item) => {
-                        const on = selected.includes(item);
-                        return (
-                          <button
-                            key={item}
-                            onClick={() => toggleIngredient(item)}
-                            aria-pressed={on}
-                            className={`min-h-11 rounded-full border px-4 text-sm font-medium transition active:scale-95 ${
-                              on ? "border-[#2D6A4F] bg-[#2D6A4F] text-white" : "border-[#1F2937]/15 bg-white hover:border-[#2D6A4F]"
-                            }`}
-                          >
-                            {on ? "✓ " : ""}{item}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="mt-4 flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm sm:p-6">
-              <p className="text-sm">
-                <span className="text-2xl font-extrabold text-[#2D6A4F]">{matchCount}</span> ta mos retsept topildi
-              </p>
-              <button
-                onClick={() => setFilter("Hammasi")}
-                className="min-h-11 rounded-full bg-[#2D6A4F] px-5 text-sm font-semibold text-white active:scale-95"
-              >
-                🎲 Hammasini ko'rish
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-6">
+        <section>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              <Refrigerator className="h-5 w-5 text-primary" /> Muzlatkichim
+            </h2>
+            {fridge.length > 0 && (
+              <button onClick={() => setFridge([])} className="text-sm font-medium text-primary hover:underline">
+                Tozalash ({fridge.length})
               </button>
-            </section>
-
-            <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
-              {PILLS.map((p) => (
+            )}
+          </div>
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+            {FRIDGE.map((item) => {
+              const active = fridge.includes(item);
+              return (
                 <button
-                  key={p}
-                  onClick={() => setFilter(p)}
-                  className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium transition ${
-                    filter === p ? "bg-[#E85D04] text-white" : "bg-white ring-1 ring-[#1F2937]/10 hover:ring-[#E85D04]"
-                  }`}
+                  key={item}
+                  onClick={() => toggleFridge(item)}
+                  className={cn(
+                    "min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                      : "border-border bg-card text-foreground hover:border-primary/50"
+                  )}
                 >
-                  {p}
+                  {item}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
+        </section>
 
-            <section className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {ranked.map(({ r, missing }) => {
-                const ready = missing.length === 0;
-                return (
-                  <article key={r.id} className="flex flex-col rounded-2xl bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                    <div className="flex items-start justify-between">
-                      <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FAF7F2] text-4xl">{r.emoji}</span>
+        <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
+          <div className="space-y-8">
+            <section>
+              <h2 className="mb-3 text-lg font-semibold">Tayyor taomlar</h2>
+              {visible.length === 0 ? (
+                <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">Hech narsa topilmadi</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+                  {visible.map(({ recipe, matches }) => {
+                    const missing = recipe.ingredients.length - matches;
+                    return (
                       <button
-                        onClick={() => setSaved((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))}
-                        aria-label="Saqlash"
-                        className="min-h-11 min-w-11 text-2xl active:scale-90"
+                        key={recipe.id}
+                        onClick={() => setOpenRecipe(recipe)}
+                        className="group overflow-hidden rounded-2xl border border-border bg-card text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
                       >
-                        {saved.includes(r.id) ? "❤️" : "🤍"}
+                        <div className="h-28 w-full overflow-hidden bg-muted sm:h-32">
+                          <img
+                            src={recipe.photo}
+                            alt={recipe.name}
+                            onError={(e) => (e.currentTarget.style.display = "none")}
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                          />
+                        </div>
+                        <div className="space-y-2 p-3">
+                          <h3 className="line-clamp-1 font-semibold">{recipe.name}</h3>
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                            <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{recipe.time} daq</span>
+                            <span className="flex items-center gap-1"><Flame className="h-3.5 w-3.5" />{recipe.kcal} kkal</span>
+                          </div>
+                          {fridge.length > 0 && (
+                            <p className="text-xs font-medium text-primary">
+                              {missing === 0 ? "Hammasi bor" : `Yetishmaydi: ${missing} ta`}
+                            </p>
+                          )}
+                        </div>
                       </button>
-                    </div>
-                    <h3 className="mt-3 text-lg font-bold leading-snug">{r.name}</h3>
-                    <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold">
-                      <span className="rounded-full bg-[#E85D04]/10 px-3 py-1 text-[#E85D04]">⏱ {r.time} daqiqa</span>
-                      <span className="rounded-full bg-[#1F2937]/5 px-3 py-1">{r.difficulty}</span>
-                      <span className="rounded-full bg-[#1F2937]/5 px-3 py-1">{MEAL_LABEL[r.meal]}</span>
-                    </div>
-                    <p className={`mt-3 text-sm font-semibold ${ready ? "text-[#2D6A4F]" : "text-[#E85D04]"}`}>
-                      {ready ? "✅ 100% tayyorlash mumkin" : `${missing.length} ta mahsulot yetishmaydi`}
-                    </p>
-                    {!ready && <p className="mt-1 text-xs text-[#1F2937]/70">Yetishmaydi: {missing.join(", ")}</p>}
-                    <button onClick={() => openLocal(r)} className="mt-auto min-h-11 pt-4">
-                      <span className="flex min-h-11 w-full items-center justify-center rounded-full bg-[#1F2937] text-sm font-semibold text-white hover:bg-[#E85D04] active:scale-95">
-                        Pishirishni boshlash
-                      </span>
-                    </button>
-                  </article>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </section>
-          </>
-        )}
 
-        {tab === "global" && (
-          <>
-            <section className="rounded-2xl bg-white p-4 shadow-sm sm:p-6">
-              <h2 className="text-lg font-bold">🌍 Jahon retseptlari</h2>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {GLOBAL_SEARCHES.map((q) => (
+            <section>
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold">Dunyo taomlari</h2>
+                  <p className="text-xs text-muted-foreground">TheMealDB</p>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setMealQuery(mealInput.trim() || "chicken");
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    value={mealInput}
+                    onChange={(e) => setMealInput(e.target.value)}
+                    placeholder="Masalan: beef"
+                    className="h-10 w-40 rounded-lg border border-border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <button type="submit" className="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground">
+                    Qidirish
+                  </button>
+                </form>
+              </div>
+              {mealLoading && <p className="text-sm text-muted-foreground">Yuklanmoqda...</p>}
+              {mealError && <p className="text-sm text-destructive">{mealError}</p>}
+              {!mealLoading && !mealError && meals.length === 0 && (
+                <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">Hech narsa topilmadi</p>
+              )}
+              <div className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-2">
+                {meals.map((meal) => (
                   <button
-                    key={q}
-                    onClick={() => setQuery(q)}
-                    className={`min-h-11 rounded-full px-4 text-sm font-medium capitalize ${
-                      query === q ? "bg-[#E85D04] text-white" : "bg-[#FAF7F2] ring-1 ring-[#1F2937]/10"
-                    }`}
+                    key={meal.idMeal}
+                    onClick={() => setOpenMeal(meal)}
+                    className="group w-44 shrink-0 overflow-hidden rounded-2xl border border-border bg-card text-left shadow-sm transition hover:shadow-md sm:w-52"
                   >
-                    {q}
+                    <div className="relative h-28 w-full overflow-hidden bg-muted sm:h-32">
+                      <img src={meal.strMealThumb} alt={meal.strMeal} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                      {ytId(meal.strYoutube) && (
+                        <span className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-primary shadow">
+                          <Play className="h-4 w-4 fill-current" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <h3 className="line-clamp-1 font-semibold">{meal.strMeal}</h3>
+                      <p className="text-xs text-muted-foreground">{[meal.strArea, meal.strCategory].filter(Boolean).join(" · ")}</p>
+                    </div>
                   </button>
                 ))}
               </div>
-              <input
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder="Yuklangan retseptlar ichidan qidirish..."
-                className="mt-3 min-h-11 w-full rounded-full border border-[#1F2937]/15 bg-[#FAF7F2] px-4 text-sm outline-none focus:border-[#E85D04]"
-              />
             </section>
+          </div>
 
-            {loading && <p className="py-10 text-center text-sm text-[#1F2937]/60">Yuklanmoqda...</p>}
-            {error && <p className="py-6 text-center text-sm text-[#E85D04]">{error}</p>}
-            {!loading && !error && visibleGlobal.length === 0 && (
-              <p className="py-10 text-center text-sm text-[#1F2937]/60">Retsept topilmadi</p>
-            )}
-
-            <section className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleGlobal.map((m) => (
-                <button
-                  key={m.idMeal}
-                  onClick={() => openGlobal(m)}
-                  className="overflow-hidden rounded-2xl bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <img src={`${m.strMealThumb}/preview`} alt={m.strMeal} loading="lazy" className="h-44 w-full object-cover" />
-                  <div className="p-4">
-                    <h3 className="font-bold leading-snug">{m.strMeal}</h3>
-                    <p className="mt-1 text-xs text-[#1F2937]/60">{m.strCategory} · {m.strArea}</p>
-                    {m.strYoutube && <p className="mt-2 text-xs font-semibold text-[#E85D04]">▶ Video mavjud</p>}
-                  </div>
-                </button>
-              ))}
-            </section>
-          </>
-        )}
-
-        {tab === "shop" && (
-          <section className="rounded-2xl bg-white p-4 shadow-sm sm:p-6">
-            <h2 className="text-lg font-bold">🛒 Xarid ro'yxati</h2>
-            <div className="mt-3 flex gap-2">
-              <input
-                value={customItem}
-                onChange={(e) => setCustomItem(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addCustom()}
-                placeholder="Masalan: non, olma..."
-                className="min-h-11 flex-1 rounded-full border border-[#1F2937]/15 bg-[#FAF7F2] px-4 text-sm outline-none focus:border-[#E85D04]"
-              />
-              <button onClick={addCustom} className="min-h-11 rounded-full bg-[#E85D04] px-5 text-sm font-semibold text-white active:scale-95">
-                Qo'shish
-              </button>
-            </div>
-            {shop.length === 0 ? (
-              <p className="py-10 text-center text-sm text-[#1F2937]/60">Ro'yxat hozircha bo'sh</p>
+          <aside className="h-fit rounded-2xl border border-border bg-card p-4 shadow-sm lg:sticky lg:top-40">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+              <ShoppingCart className="h-5 w-5 text-primary" /> Xarid ro'yxati
+            </h2>
+            {shopping.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Ro'yxat bo'sh</p>
             ) : (
-              <ul className="mt-4 divide-y divide-[#1F2937]/10">
-                {shop.map((item) => (
-                  <li key={item.id} className="flex items-center gap-3 py-1">
-                    <button
-                      onClick={() => setShop((p) => p.map((x) => (x.id === item.id ? { ...x, done: !x.done } : x)))}
-                      aria-pressed={item.done}
-                      className="flex min-h-11 flex-1 items-center gap-3 text-left"
-                    >
-                      <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 text-xs ${
-                        item.done ? "border-[#2D6A4F] bg-[#2D6A4F] text-white" : "border-[#1F2937]/30"}`}>
-                        {item.done ? "✓" : ""}
-                      </span>
-                      <span className={item.done ? "text-[#1F2937]/40 line-through" : ""}>{item.name}</span>
-                    </button>
-                    <button onClick={() => setShop((p) => p.filter((x) => x.id !== item.id))} aria-label="O'chirish" className="min-h-11 min-w-11 text-[#1F2937]/50 hover:text-[#E85D04]">
-                      ✕
+              <ul className="space-y-2">
+                {shopping.map((item) => (
+                  <li key={item} className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+                    <span>{item}</span>
+                    <button onClick={() => setShopping((s) => s.filter((i) => i !== item))} aria-label={`${item} ni o'chirish`} className="text-muted-foreground hover:text-destructive">
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
-            {shop.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button onClick={shareText} className="min-h-11 rounded-full bg-[#2D6A4F] px-5 text-sm font-semibold text-white active:scale-95">
-                  {copied ? "Nusxalandi ✓" : "📋 Nusxalash"}
-                </button>
-                <button onClick={() => setShop((p) => p.filter((x) => !x.done))} className="min-h-11 rounded-full border border-[#1F2937]/15 px-5 text-sm font-semibold">
-                  Olinganlarni tozalash
-                </button>
-              </div>
-            )}
-          </section>
-        )}
-      </main>
-
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[#1F2937]/10 bg-white/95 backdrop-blur">
-        <div className="mx-auto grid max-w-5xl grid-cols-3">
-          {([
-            ["recipes", "🍽️ Retseptlar"],
-            ["global", "🌍 Jahon"],
-            ["shop", `🛒 Xarid${pendingCount ? ` (${pendingCount})` : ""}`],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`min-h-16 text-sm font-semibold transition ${tab === key ? "text-[#E85D04]" : "text-[#1F2937]/60"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </nav>
-
-      {detail && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-6" onClick={() => setDetail(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-[#FAF7F2] p-5 shadow-2xl sm:rounded-3xl sm:p-7">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-4xl">{detail.emoji}</p>
-                <h2 className="mt-2 text-2xl font-extrabold leading-tight">{detail.title}</h2>
-              </div>
-              <button onClick={() => setDetail(null)} aria-label="Yopish" className="min-h-11 min-w-11 rounded-full bg-white text-lg shadow-sm">✕</button>
-            </div>
-
-            <h3 className="mt-6 font-bold">🎬 Video</h3>
-            {detail.embed ? (
-              <iframe
-                src={detail.embed}
-                title={detail.title}
-                className="mt-2 aspect-video w-full rounded-2xl shadow-sm"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-            ) : (
-              <a
-                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(detail.search)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 flex min-h-11 items-center justify-center rounded-2xl bg-white text-sm font-semibold text-[#E85D04] shadow-sm"
-              >
-                ▶ YouTube'da video qidirish
-              </a>
-            )}
-
-            <h3 className="mt-6 font-bold">Ingredientlar</h3>
-            <ul className="mt-2 space-y-2">
-              {detail.ingredients.map((ing) => {
-                const have = selected.includes(ing);
-                return (
-                  <li key={ing} className={`flex items-center justify-between rounded-xl px-4 py-2 text-sm ${have ? "bg-[#2D6A4F]/10 text-[#2D6A4F]" : "bg-white"}`}>
-                    <span className="font-medium">{ing}</span>
-                    {!ing.includes(" — ") && <span className="font-semibold">{have ? "✓ bor" : "yo'q"}</span>}
-                  </li>
-                );
-              })}
-            </ul>
-            {missingForDetail.length > 0 && (
-              <button
-                onClick={() => addToShop(missingForDetail)}
-                className="mt-3 min-h-11 w-full rounded-full bg-[#E85D04] px-5 text-sm font-semibold text-white active:scale-95"
-              >
-                🛒 Xarid ro'yxatiga qo'shish ({missingForDetail.length})
+            {shopping.length > 0 && (
+              <button onClick={() => setShopping([])} className="mt-3 w-full rounded-lg border border-border py-2 text-sm font-medium hover:bg-muted">
+                Tozalash
               </button>
             )}
+          </aside>
+        </div>
+      </main>
 
-            <h3 className="mt-6 font-bold">Tayyorlash bosqichlari</h3>
-            <ol className="mt-2 space-y-3">
-              {detail.steps.map((s, idx) => (
-                <li key={idx} className="rounded-2xl bg-white p-4 shadow-sm">
-                  <div className="flex gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2D6A4F] font-bold text-white">{idx + 1}</span>
-                    <p className="text-base leading-relaxed">{s.text}</p>
+      {(openRecipe || openMeal) && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/50 p-0 sm:items-center sm:p-4" onClick={() => { setOpenRecipe(null); setOpenMeal(null); }}>
+          <div onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-background shadow-xl sm:max-w-lg sm:rounded-3xl">
+            <div className="flex items-center justify-between border-b border-border p-4">
+              <h3 className="line-clamp-1 text-lg font-semibold">{openTitle}</h3>
+              <button onClick={() => { setOpenRecipe(null); setOpenMeal(null); }} aria-label="Yopish" className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-5 p-4">
+              {openPhoto && (
+                <img
+                  src={openPhoto}
+                  alt={openTitle}
+                  onError={(e) => (e.currentTarget.style.display = "none")}
+                  className="max-h-48 w-full rounded-2xl object-cover"
+                />
+              )}
+              <div className="aspect-video w-full overflow-hidden rounded-2xl bg-muted">
+                {openYoutubeId ? (
+                  <iframe
+                    className="h-full w-full"
+                    src={`https://www.youtube.com/embed/${openYoutubeId}`}
+                    title={openTitle}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
+                    <p className="text-sm text-muted-foreground">Video ko'rsatish uchun YouTube'ga o'ting</p>
+                    <a
+                      href={ytSearch(`${openTitle} retsept`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground"
+                    >
+                      <Play className="h-4 w-4 fill-current" /> YouTube'da ko'rish
+                    </a>
                   </div>
-                  {s.min ? <Timer key={`${detail.title}-${idx}`} minutes={s.min} /> : null}
-                </li>
-              ))}
-            </ol>
+                )}
+              </div>
+
+              {openRecipe && (
+                <>
+                  <div>
+                    <h4 className="mb-2 font-semibold">Ingredientlar</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {openRecipe.ingredients.map((i) => (
+                        <span key={i} className={cn("rounded-full px-3 py-1 text-xs font-medium", fridge.includes(i) ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>
+                          {i}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <h4 className="mb-2 font-semibold">Tayyorlash</h4>
+                    <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+                      {openRecipe.steps.map((s) => <li key={s}>{s}</li>)}
+                    </ol>
+                  </div>
+                  <button onClick={() => addMissing(openRecipe)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 font-semibold text-primary-foreground">
+                    <Plus className="h-4 w-4" /> Xaridga qo'shish
+                  </button>
+                </>
+              )}
+
+              {openMeal && (
+                <div>
+                  <h4 className="mb-2 font-semibold">Tayyorlash</h4>
+                  <p className="whitespace-pre-line text-sm text-muted-foreground">{openMeal.strInstructions}</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
     </div>
   );
 }
-
-function toEmbed(url?: string | null): string | null {
-  if (!url) return null;
-  try {
-    const u = new URL(url);
-    const id = u.hostname.includes("youtu.be") ? u.pathname.slice(1) : u.searchParams.get("v");
-    return id ? `https://www.youtube.com/embed/${id}` : null;
-  } catch {
-    return null;
-  }
-}
-
-export default Index;
